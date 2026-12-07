@@ -1,36 +1,17 @@
-import { GoogleGenAI } from "@google/genai";
+import type { ImageInfo } from './evalTypes';
+import { GeminiApiClient } from './liveApiClient';
 
-export interface ImageInfo {
-  fileName: string;
-  mimeType: string;
-  base64: string;
-  context: string;
-  aiContext: string;
-  url: string;
-}
+export type { ImageInfo };
 
 /**
- * Analyzes an image using Gemini to provide a concise description.
+ * Analyzes an image via the server-side Gemini endpoint to provide a concise description.
  */
-export async function analyzeImage(client: GoogleGenAI, mimeType: string, base64: string): Promise<string> {
+export async function analyzeImage(
+  mimeType: string,
+  base64: string
+): Promise<string> {
   try {
-    const analysisResponse = await client.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: {
-        parts: [
-          {
-            text: 'Analyze and describe this image in a single, concise sentence for extra context in a voice conversation.',
-          },
-          {
-            inlineData: {
-              mimeType: mimeType,
-              data: base64,
-            },
-          },
-        ],
-      },
-    });
-    return analysisResponse.text || 'Error: AI analysis failed for this image.';
+    return await GeminiApiClient.analyzeImage(mimeType, base64);
   } catch (err) {
     console.error('Image analysis failed:', err);
     return 'Error: AI analysis failed for this image.';
@@ -55,7 +36,9 @@ export async function fileToBase64(file: File): Promise<string> {
 /**
  * Fetches a URL and converts it to a base64 string and mimeType.
  */
-export async function urlToBase64(url: string): Promise<{ base64: string; mimeType: string }> {
+export async function urlToBase64(
+  url: string
+): Promise<{ base64: string; mimeType: string }> {
   const response = await fetch(url);
   const blob = await response.blob();
   return new Promise((resolve, reject) => {

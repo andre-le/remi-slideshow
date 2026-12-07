@@ -3,6 +3,7 @@ import { customElement, state } from 'lit/decorators.js';
 import { QuestionEvalResult } from './evalJudgeAgent';
 import { VoiceEvalRunner, EvalRunSummary, EvalMode, CategoryMetric } from './voiceEvalRunner';
 import { EvalExportService } from './evalExportService';
+import { LiveModelRegistry } from './liveModelConfig';
 
 /**
  * GdmEval Web Component
@@ -21,6 +22,7 @@ export class GdmEval extends LitElement {
   @state() private currentTtftMs: number | null = null;
   @state() private isRunning = false;
   @state() private isOpen = false;
+  @state() private selectedModel: string = LiveModelRegistry.getDefaultModel();
   @state() private selectedMode: EvalMode = 'all';
   @state() private viewFilter: string = 'all';
   @state() private copyNotice = false;
@@ -101,7 +103,7 @@ export class GdmEval extends LitElement {
       border: 1px solid rgba(255, 255, 255, 0.06);
     }
 
-    /* Suite Tabs */
+    /* Model & Suite Tabs */
     .tab-section-label {
       font-size: 11px;
       font-weight: 600;
@@ -109,6 +111,65 @@ export class GdmEval extends LitElement {
       text-transform: uppercase;
       letter-spacing: 0.5px;
       margin-bottom: 6px;
+    }
+
+    .model-selector {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .model-btn {
+      padding: 8px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      color: #9ca3af;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      text-align: left;
+    }
+
+    .model-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.07);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+
+    .model-btn.active {
+      background: rgba(16, 185, 129, 0.15);
+      border-color: #10b981;
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.25);
+    }
+
+    .model-btn .model-title {
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      color: #e5e7eb;
+    }
+
+    .model-btn.active .model-title {
+      color: #34d399;
+    }
+
+    .model-btn .model-tag {
+      font-size: 9px;
+      color: #9ca3af;
+    }
+
+    .model-btn.active .model-tag {
+      color: #6ee7b7;
     }
 
     .mode-selector {
@@ -667,8 +728,7 @@ export class GdmEval extends LitElement {
     this.isRunning = true;
     this.status = 'Starting evaluation...';
 
-    const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY || '';
-    const runner = new VoiceEvalRunner(apiKey);
+    const runner = new VoiceEvalRunner(this.selectedModel);
 
     try {
       const results = await runner.run(
@@ -689,17 +749,18 @@ export class GdmEval extends LitElement {
           },
           onQuestionComplete: (result) => {
             this.results = [...this.results, result];
-            this.summary = VoiceEvalRunner.calculateSummary(this.results);
+            this.summary = VoiceEvalRunner.calculateSummary(this.results, this.selectedModel);
             this.currentQuestion = null;
             this.currentTranscription = '';
             this.currentTtftMs = null;
           },
         },
-        this.selectedMode
+        this.selectedMode,
+        this.selectedModel
       );
 
       this.results = results;
-      this.summary = VoiceEvalRunner.calculateSummary(results);
+      this.summary = VoiceEvalRunner.calculateSummary(results, this.selectedModel);
       this.status = 'Evaluation Complete';
     } catch (err: any) {
       console.error('Evaluation run error:', err);
@@ -720,12 +781,12 @@ export class GdmEval extends LitElement {
 
   private handleExportJson() {
     if (!this.summary || this.results.length === 0) return;
-    EvalExportService.downloadJson(this.results, this.summary, this.selectedMode);
+    EvalExportService.downloadJson(this.results, this.summary, this.selectedMode, this.selectedModel);
   }
 
   private async handleCopyJson() {
     if (!this.summary || this.results.length === 0) return;
-    const success = await EvalExportService.copyJsonToClipboard(this.results, this.summary, this.selectedMode);
+    const success = await EvalExportService.copyJsonToClipboard(this.results, this.summary, this.selectedMode, this.selectedModel);
     if (success) {
       this.copyNotice = true;
       setTimeout(() => {
@@ -755,8 +816,28 @@ export class GdmEval extends LitElement {
                 <span class="status-badge">${this.status}</span>
               </div>
 
+              <!-- Live Audio Model Selector Grid -->
+              <div class="tab-section-label">1. Live Audio Model:</div>
+              <div class="model-selector">
+                ${LiveModelRegistry.getModels().map(
+                  (m) => html`
+                    <button
+                      class="model-btn ${this.selectedModel === m.id ? 'active' : ''}"
+                      @click=${() => (this.selectedModel = m.id)}
+                      ?disabled=${this.isRunning}
+                      title=${m.description}
+                    >
+                      <span class="model-title">
+                        ${m.generation === '3.1' ? '🚀' : '⚡'} ${m.name}
+                      </span>
+                      <span class="model-tag">${m.tag}</span>
+                    </button>
+                  `
+                )}
+              </div>
+
               <!-- Mode / Category Selector Grid -->
-              <div class="tab-section-label">Select Capability Suite to Benchmark:</div>
+              <div class="tab-section-label">2. Select Capability Suite:</div>
               <div class="mode-selector">
                 <button
                   class="mode-btn ${this.selectedMode === 'all' ? 'active' : ''}"
@@ -811,19 +892,19 @@ export class GdmEval extends LitElement {
               <button class="run-btn" @click=${this.runEvaluation} ?disabled=${this.isRunning}>
                 ${this.isRunning
                   ? '⏳ Running Benchmark Suite...'
-                  : `▶ Run ${
+                  : `▶ Run on ${LiveModelRegistry.getModel(this.selectedModel).name} (${
                       this.selectedMode === 'all'
-                        ? 'Complete Benchmark (19 Tests)'
+                        ? '19 Tests'
                         : this.selectedMode === 'bio'
-                        ? 'Biographical Recall (3 Tests)'
+                        ? '3 Tests'
                         : this.selectedMode === 'vqa'
-                        ? 'VQA Visual Suite (4 Tests)'
+                        ? '4 Tests'
                         : this.selectedMode === 'relational'
-                        ? 'Multi-Hop Suite (3 Tests)'
+                        ? '3 Tests'
                         : this.selectedMode === 'negative'
-                        ? 'Negative Traps Suite (3 Tests)'
-                        : 'Tool Calling Suite (6 Tests)'
-                    }`}
+                        ? '3 Tests'
+                        : '6 Tests'
+                    })`}
               </button>
 
               ${this.summary
@@ -885,7 +966,7 @@ export class GdmEval extends LitElement {
                     <div class="export-bar">
                       <div class="export-info">
                         <span>💾</span>
-                        <span>Evaluation Report ready (<strong>${this.results.length}</strong> cases evaluated)</span>
+                        <span>Model: <strong>${LiveModelRegistry.getModel(this.summary.modelUsed || this.selectedModel).name}</strong> (<strong>${this.results.length}</strong> evaluated)</span>
                       </div>
                       <div class="export-actions">
                         <button class="export-btn primary" @click=${this.handleExportJson} title="Download complete JSON report">

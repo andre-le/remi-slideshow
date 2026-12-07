@@ -1,5 +1,6 @@
 import { QuestionEvalResult } from './evalJudgeAgent';
 import { EvalRunSummary } from './voiceEvalRunner';
+import { LiveModelRegistry } from './liveModelConfig';
 
 /**
  * Structure of the exported evaluation report payload.
@@ -33,8 +34,12 @@ export class EvalExportService {
   static generateReport(
     results: QuestionEvalResult[],
     summary: EvalRunSummary,
-    evalMode: string = 'all'
+    evalMode: string = 'all',
+    voiceModel?: string
   ): EvalExportReport {
+    const activeVoiceModel =
+      voiceModel || summary.modelUsed || LiveModelRegistry.getDefaultModel();
+
     return {
       meta: {
         reportTitle: 'Voice AI Memory Slideshow Evaluation Report',
@@ -42,7 +47,7 @@ export class EvalExportService {
         exportedAt: new Date().toISOString(),
         evalMode,
         models: {
-          voiceAgent: 'gemini-2.5-flash-native-audio-preview-09-2025',
+          voiceAgent: activeVoiceModel,
           llmJudge: 'gemini-3.7-flash',
           toolVerifier: 'gemini-3.7-flash',
         },
@@ -60,9 +65,10 @@ export class EvalExportService {
   static exportToJsonString(
     results: QuestionEvalResult[],
     summary: EvalRunSummary,
-    evalMode: string = 'all'
+    evalMode: string = 'all',
+    voiceModel?: string
   ): string {
-    const report = this.generateReport(results, summary, evalMode);
+    const report = this.generateReport(results, summary, evalMode, voiceModel);
     return JSON.stringify(report, null, 2);
   }
 
@@ -72,9 +78,10 @@ export class EvalExportService {
   static downloadJson(
     results: QuestionEvalResult[],
     summary: EvalRunSummary,
-    evalMode: string = 'all'
+    evalMode: string = 'all',
+    voiceModel?: string
   ): void {
-    const jsonString = this.exportToJsonString(results, summary, evalMode);
+    const jsonString = this.exportToJsonString(results, summary, evalMode, voiceModel);
     const blob = new Blob([jsonString], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const dateFormatted = new Date().toISOString().replace(/[:.]/g, '-');
@@ -95,9 +102,10 @@ export class EvalExportService {
   static async copyJsonToClipboard(
     results: QuestionEvalResult[],
     summary: EvalRunSummary,
-    evalMode: string = 'all'
+    evalMode: string = 'all',
+    voiceModel?: string
   ): Promise<boolean> {
-    const jsonString = this.exportToJsonString(results, summary, evalMode);
+    const jsonString = this.exportToJsonString(results, summary, evalMode, voiceModel);
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(jsonString);

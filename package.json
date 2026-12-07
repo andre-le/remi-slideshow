@@ -1,22 +1,28 @@
 {
-  "name": "remi_slideshow_stable",
+  "name": "audio-orb",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "tsx server.ts",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "start": "node server.ts"
   },
   "dependencies": {
-    "lit": "^3.3.0",
+    "@google/genai": "^3.2.0",
     "@lit/context": "^1.1.5",
-    "@google/genai": "^1.15.0",
-    "three": "^0.176.0"
+    "@types/express": "^5.0.6",
+    "@types/ws": "^8.18.2",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "lit": "^3.3.0",
+    "three": "^0.176.0",
+    "tsx": "^4.23.15",
+    "ws": "^8.22.2"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
-    
     "typescript": "~5.8.2",
     "vite": "^6.2.0"
   }

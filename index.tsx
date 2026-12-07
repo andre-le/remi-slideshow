@@ -4,23 +4,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {
-  Blob,
-  GenerateContentResponse,
-  GoogleGenAI,
-  LiveServerMessage,
-  Modality,
-  Session,
-  Type,
-} from '@google/genai';
 import {LitElement, html} from 'lit';
 import {customElement, state} from 'lit/decorators.js';
 import {appStyles} from './app.styles';
-import {createBlob, decode, decodeAudioData, encode} from './utils';
+import {createBlob, decode, decodeAudioData} from './utils';
 import './visual-3d';
 import './eval';
 import { analyzeImage, fileToBase64, ImageInfo } from './imageAnalyzerAgent';
 import { generateSystemPrompt } from './liveAgent';
+import { LiveModelRegistry } from './liveModelConfig';
+import { GeminiApiClient, LiveApiClientSession } from './liveApiClient';
 
 @customElement('gdm-app')
 export class GdmApp extends LitElement {
@@ -30,6 +23,7 @@ export class GdmApp extends LitElement {
   @state() isRecording = false;
   @state() status = '';
   @state() error = '';
+  @state() selectedModel = LiveModelRegistry.getDefaultModel();
 
   // Image tab state
   @state() imageInfos: ImageInfo[] = [];
@@ -45,10 +39,8 @@ export class GdmApp extends LitElement {
   @state() debugLogs: string[] = [];
   @state() applyContextMessage = '';
 
-  private client: GoogleGenAI;
-  private session: Session;
-  // FIX: Add sessionPromise to follow Gemini API guidelines for handling live sessions.
-  private sessionPromise: Promise<Session>;
+  private session: LiveApiClientSession;
+  private sessionPromise: Promise<LiveApiClientSession>;
   private inputAudioContext = new (window.AudioContext ||
     (window as any).webkitAudioContext)({sampleRate: 16000});
   private outputAudioContext = new (window.AudioContext ||
@@ -76,42 +68,38 @@ export class GdmApp extends LitElement {
   private async initClient() {
     this.initAudio();
 
-    this.client = new GoogleGenAI({
-      apiKey: process.env.API_KEY,
-    });
-
     this.outputNode.connect(this.outputAudioContext.destination);
 
     this.initSession();
   }
 
+  public async switchModel(newModel: string) {
+    if (this.selectedModel === newModel) return;
+    this.selectedModel = newModel;
+    try {
+      this.session?.close();
+    } catch (e) {
+      console.error('Error closing session on model switch:', e);
+    }
+    this.updateStatus(`Model switched to ${LiveModelRegistry.getModel(newModel).name}`);
+    this.initSession();
+  }
+
   private async initSession() {
-    const model = 'gemini-2.5-flash-native-audio-preview-09-2025';
+    const model = this.selectedModel;
 
     try {
-      const config: any = {
-        responseModalities: [Modality.AUDIO],
-        speechConfig: {
-          voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Orus'}},
-        },
-        outputAudioTranscription: {},
-      };
-
       this.currentImageIndex = 0;
 
       const systemInstruction = generateSystemPrompt(this.imageInfos, this.biography, this.currentImageIndex);
-      if (systemInstruction) {
-        config.systemInstruction = systemInstruction;
-      }
 
       this.debugLogs = [
         ...this.debugLogs,
         `> Gemini API Call: live.connect({model: "${model}"})`,
       ];
-      // Voice AI: handle the conversation with the user.
-      // FIX: Use a session promise to prevent race conditions and follow SDK best practices.
-      this.sessionPromise = this.client.live.connect({
+      this.sessionPromise = LiveApiClientSession.connect({
         model: model,
+        systemInstruction,
         callbacks: {
           onopen: () => {
             this.updateStatus('Opened');
@@ -119,7 +107,7 @@ export class GdmApp extends LitElement {
               this.updateStatus('Image context loaded. Ready to chat.');
             }
           },
-          onmessage: async (message: LiveServerMessage) => {
+          onmessage: async (message) => {
             const serverContent = message.serverContent as any;
             if (!serverContent) {
               return;
@@ -188,14 +176,13 @@ export class GdmApp extends LitElement {
               this.currentOutputTranscription = '';
             }
           },
-          onerror: (e: ErrorEvent) => {
+          onerror: (e) => {
             this.updateError(e.message);
           },
-          onclose: (e: CloseEvent) => {
+          onclose: (e) => {
             this.updateStatus('Close:' + e.reason);
           },
         },
-        config: config,
       });
       this.session = await this.sessionPromise;
     } catch (e) {
@@ -375,9 +362,9 @@ export class GdmApp extends LitElement {
         try {
           this.debugLogs = [
             ...this.debugLogs,
-            `> Gemini API Call: models.generateContent({model: "gemini-2.5-flash", contents: Image Analysis for ${info.fileName}})`,
+            `> Gemini API Call: models.generateContent({model: "gemini-3.8-flash", contents: Image Analysis for ${info.fileName}})`,
           ];
-          const aiContext = await analyzeImage(this.client, info.mimeType, info.base64);
+          const aiContext = await analyzeImage(info.mimeType, info.base64);
 
           const newImageInfos = [...this.imageInfos];
           newImageInfos[index] = {
@@ -459,41 +446,20 @@ export class GdmApp extends LitElement {
     this.imageError = '';
 
     try {
-      // Construct parts array
-      const parts: any[] = [];
-
-      // Initial instruction
-      parts.push({
-        text: "You are an AI assistant. Use the following images and their provided contexts (both from the user and from a previous AI analysis) to answer the user's question.",
-      });
-
-      // Add each image and its context
-      for (const info of this.imageInfos) {
-        parts.push({
-          text: `Context for image "${info.fileName}":\n- User-provided context: ${info.context}\n- AI analysis of the image: ${info.aiContext}`,
-        });
-        parts.push({
-          inlineData: {
-            mimeType: info.mimeType,
-            data: info.base64,
-          },
-        });
-      }
-
-      // Add the user's question
-      parts.push({text: `User's question: ${this.imagePrompt}`});
-
       this.debugLogs = [
         ...this.debugLogs,
-        `> Gemini API Call: models.generateContent({model: "gemini-2.5-flash", contents: Text Question "${this.imagePrompt}"})`,
+        `> Gemini API Call: models.generateContent({model: "gemini-3.8-flash", contents: Text Question "${this.imagePrompt}"})`,
       ];
-      const response: GenerateContentResponse =
-        await this.client.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: {parts: parts},
-        });
-
-      this.imageResponse = response.text;
+      this.imageResponse = await GeminiApiClient.askImages(
+        this.imagePrompt,
+        this.imageInfos.map((info) => ({
+          fileName: info.fileName,
+          context: info.context,
+          aiContext: info.aiContext,
+          mimeType: info.mimeType,
+          base64: info.base64,
+        })),
+      );
     } catch (e) {
       console.error(e);
       this.imageError = (e as Error).message;
@@ -563,75 +529,21 @@ export class GdmApp extends LitElement {
     const currentImage = this.imageInfos[this.currentImageIndex];
     if (!currentImage) return;
 
-    const tool = {
-      functionDeclarations: [
-        {
-          name: 'updateImageContext',
-          description:
-            'Updates the user-provided context for a specific image file.',
-          parameters: {
-            type: Type.OBJECT,
-            properties: {
-              fileName: {
-                type: Type.STRING,
-                description: 'The file name of the image to update.',
-              },
-              newContext: {
-                type: Type.STRING,
-                description:
-                  'The new, updated context for the image, incorporating information from the conversation.',
-              },
-            },
-            required: ['fileName', 'newContext'],
-          },
-        },
-        {
-          name: 'showImage',
-          description:
-            'Displays a specific image on the screen by its file name in response to a user request.',
-          parameters: {
-            type: Type.OBJECT,
-            properties: {
-              fileName: {
-                type: Type.STRING,
-                description: 'The file name of the image to display.',
-              },
-            },
-            required: ['fileName'],
-          },
-        },
-      ],
-    };
-
-    const availableImageFileNames = JSON.stringify(
-      this.imageInfos.map((info) => info.fileName),
-    );
-    const systemInstruction = `You are a function-calling AI that analyzes text to determine if an action should be taken. You have two functions available: 'updateImageContext' and 'showImage'.
-
-1.  **'updateImageContext'**: Call this function if the input text explicitly states that context for an image will be updated. The text will typically start with "Okay, I'll update the context...".
-    *   \`fileName\`: Use the file name of the image currently being discussed, which is "${currentImage.fileName}".
-    *   \`newContext\`: Extract the new, updated context from the input text. The existing context is: "${currentImage.context}".
-
-2.  **'showImage'**: Call this function if the input text indicates a request to show a specific photo (e.g., "Sure, here is the photo of the sunset.").
-    *   \`fileName\`: From the list of available images, choose the file name that best matches the description in the input text.
-    *   Available image files: ${availableImageFileNames}.
-
-Analyze the input text and call the appropriate function with the correct arguments if an action is indicated. If not, do not call any function.`;
+    const availableImageFileNames = this.imageInfos.map((info) => info.fileName);
 
     try {
       this.debugLogs = [
         ...this.debugLogs,
-        `> Gemini API Call: models.generateContent({model: "gemini-2.5-flash", contents: Context Update Check for "${currentImage.fileName}"})`,
+        `> Gemini API Call: models.generateContent({model: "gemini-3.8-flash", contents: Context Update Check for "${currentImage.fileName}"})`,
       ];
-      // Context handling AI: update the context when necessary
-      const response = await this.client.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: modelText,
-        config: {
-          systemInstruction: systemInstruction,
-          tools: [tool],
+      const response = await GeminiApiClient.evaluateContextAction(
+        modelText,
+        {
+          fileName: currentImage.fileName,
+          context: currentImage.context,
         },
-      });
+        availableImageFileNames,
+      );
 
       const calls = response.functionCalls;
 
@@ -647,7 +559,6 @@ Analyze the input text and call the appropriate function with the correct argume
               `> updateImageContext called for ${fileName} with newContext: "${newContext}"`,
             ];
 
-            // FIX: Argument of type 'unknown' is not assignable to parameter of type 'string'. Cast to String.
             this.updateLocalImageContext(String(fileName), String(newContext));
           } else if (call.name === 'showImage') {
             const {fileName} = call.args;
@@ -791,6 +702,10 @@ Analyze the input text and call the appropriate function with the correct argume
                           ${currentImage.aiContext === 'loading...'
                             ? html`<span class="loader-small"></span>`
                             : ` ${currentImage.aiContext}`}
+                        </p>
+                        <p>
+                          <strong>Live Model:</strong>
+                          ${LiveModelRegistry.getModel(this.selectedModel).name}
                         </p>
                         ${this.debugLogs.length > 0
                           ? html`

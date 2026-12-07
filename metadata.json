@@ -1,8 +1,11 @@
 {
-  "name": "Remix: remi_slideshow_stable",
+  "name": "remi_slideshow_dev_v2",
   "description": "Experience real-time voice chat with 3D visuals react to your conversation, bringing AI interaction to life.",
   "requestFramePermissions": [
     "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],
   "prompt": ""
 }
