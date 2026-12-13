@@ -100,6 +100,94 @@ async function startServer() {
     }
   });
 
+  // API: Initialize a stepped evaluation session (short HTTP call, avoids proxy timeouts)
+  app.post('/api/eval/start', async (req, res) => {
+    try {
+      const { mode = 'all', model = LiveModelRegistry.getDefaultModel() } =
+        (req.body || {}) as {
+          mode?: EvalMode;
+          model?: string;
+        };
+      const client = GeminiClientProvider.getClient();
+      const runner = new VoiceEvalService(client, model);
+      const sessionInfo = await runner.startSession(mode, model);
+      res.json(sessionInfo);
+    } catch (err) {
+      console.error('Error in /api/eval/start:', err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  // API: Execute a single question step via short SSE stream
+  app.post('/api/eval/step', async (req, res) => {
+    const { evalId, index } = (req.body || {}) as {
+      evalId?: string;
+      index?: number;
+    };
+    if (!evalId || typeof index !== 'number') {
+      res.status(400).json({ error: 'evalId and numeric index are required.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+
+    const sendEvent = (event: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      }
+    };
+
+    try {
+      const client = GeminiClientProvider.getClient();
+      const runner = new VoiceEvalService(client);
+      const result = await runner.runStep(evalId, index, {
+        onStatusUpdate: (status) => sendEvent({ type: 'status', status }),
+        onQuestionStart: (question, qIndex, total) =>
+          sendEvent({
+            type: 'questionStart',
+            question,
+            index: qIndex,
+            total,
+          }),
+        onTranscriptChunk: (chunk, ttftMs) =>
+          sendEvent({ type: 'transcriptChunk', chunk, ttftMs }),
+        onQuestionComplete: (questionResult) =>
+          sendEvent({ type: 'questionComplete', result: questionResult }),
+      });
+      sendEvent({ type: 'stepComplete', result });
+    } catch (err) {
+      console.error('Error in /api/eval/step:', err);
+      sendEvent({
+        type: 'error',
+        error: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  });
+
+  // API: Close and clean up a stepped evaluation session
+  app.post('/api/eval/finish', (req, res) => {
+    const { evalId } = (req.body || {}) as { evalId?: string };
+    if (evalId) {
+      try {
+        const client = GeminiClientProvider.getClient();
+        const runner = new VoiceEvalService(client);
+        runner.finishSession(evalId);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    res.json({ ok: true });
+  });
+
   // API: Stream Voice AI Evaluation Suite execution via SSE
   app.post('/api/eval/run', async (req, res) => {
     const { mode = 'all', model = LiveModelRegistry.getDefaultModel() } =

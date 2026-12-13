@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type {
   EvalJudgeInput,
   EvaluationScore,
@@ -12,7 +12,7 @@ export class EvalJudgeService {
   private client: GoogleGenAI;
   private modelName: string;
 
-  constructor(client: GoogleGenAI, modelName = 'gemini-3.7-flash') {
+  constructor(client: GoogleGenAI, modelName = 'gemini-3.1-flash-lite') {
     this.client = client;
     this.modelName = modelName;
   }
@@ -74,101 +74,111 @@ Actual Spoken Answer from Voice AI:
 
 Evaluate the answer according to the categorical rubric and return your grading.`;
 
-    try {
-      const response = await this.client.models.generateContent({
-        model: this.modelName,
-        contents: userPrompt,
-        config: {
-          systemInstruction,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              isPass: {
-                type: Type.BOOLEAN,
-                description:
-                  'Whether the response meets the passing standard (factuality >= 4 and no hallucination).',
-              },
-              factualityScore: {
-                type: Type.INTEGER,
-                description:
-                  'Score from 1 to 5 evaluating factual correctness and uncertainty calibration.',
-              },
-              hasHallucination: {
-                type: Type.BOOLEAN,
-                description:
-                  'True if the response contains ungrounded or contradictory inventions.',
-              },
-              toneScore: {
-                type: Type.INTEGER,
-                description:
-                  'Score from 1 to 5 evaluating conversational tone and spoken naturalness.',
-              },
-              reasoning: {
-                type: Type.STRING,
-                description:
-                  'A concise 1-2 sentence explanation justifying the score.',
-              },
-              missingFacts: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description:
-                  'List of expected facts or corrections that were omitted.',
-              },
-              hallucinatedDetails: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description:
-                  'List of specific hallucinated or inaccurate claims made.',
-              },
-            },
-            required: [
-              'isPass',
-              'factualityScore',
-              'hasHallucination',
-              'toneScore',
-              'reasoning',
-              'missingFacts',
-              'hallucinatedDetails',
-            ],
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        isPass: {
+          type: Type.BOOLEAN,
+          description:
+            'Whether the response meets the passing standard (factuality >= 4 and no hallucination).',
+        },
+        factualityScore: {
+          type: Type.INTEGER,
+          description:
+            'Score from 1 to 5 evaluating factual correctness and uncertainty calibration.',
+        },
+        hasHallucination: {
+          type: Type.BOOLEAN,
+          description:
+            'True if the response contains ungrounded or contradictory inventions.',
+        },
+        toneScore: {
+          type: Type.INTEGER,
+          description:
+            'Score from 1 to 5 evaluating conversational tone and spoken naturalness.',
+        },
+        reasoning: {
+          type: Type.STRING,
+          description:
+            'A concise 1-2 sentence explanation justifying the score.',
+        },
+        missingFacts: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            'List of expected facts or corrections that were omitted.',
+        },
+        hallucinatedDetails: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            'List of specific hallucinated or inaccurate claims made.',
+        },
+      },
+      required: [
+        'isPass',
+        'factualityScore',
+        'hasHallucination',
+        'toneScore',
+        'reasoning',
+        'missingFacts',
+        'hallucinatedDetails',
+      ],
+    };
+
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await this.client.models.generateContent({
+          model: this.modelName,
+          contents: userPrompt,
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema,
+            abortSignal: AbortSignal.timeout(20000),
           },
-        },
-      });
+        });
 
-      const parsed: EvaluationScore = JSON.parse(response.text || '{}');
-      const judgeTokens = response.usageMetadata
-        ? {
-            promptTokens: response.usageMetadata.promptTokenCount || 0,
-            responseTokens: response.usageMetadata.candidatesTokenCount || 0,
-            totalTokens: response.usageMetadata.totalTokenCount || 0,
-          }
-        : undefined;
+        const parsed: EvaluationScore = JSON.parse(response.text || '{}');
+        const judgeTokens = response.usageMetadata
+          ? {
+              promptTokens: response.usageMetadata.promptTokenCount || 0,
+              responseTokens: response.usageMetadata.candidatesTokenCount || 0,
+              totalTokens: response.usageMetadata.totalTokenCount || 0,
+            }
+          : undefined;
 
-      return {
-        score: {
-          isPass: Boolean(parsed.isPass),
-          factualityScore: Number(parsed.factualityScore) || 1,
-          hasHallucination: Boolean(parsed.hasHallucination),
-          toneScore: Number(parsed.toneScore) || 3,
-          reasoning: parsed.reasoning || 'Evaluation completed.',
-          missingFacts: parsed.missingFacts || [],
-          hallucinatedDetails: parsed.hallucinatedDetails || [],
-        },
-        judgeTokens,
-      };
-    } catch (error) {
-      console.error('Judge evaluation failed:', error);
-      return {
-        score: {
-          isPass: false,
-          factualityScore: 1,
-          hasHallucination: false,
-          toneScore: 1,
-          reasoning: `Judge evaluation error: ${(error as Error).message}`,
-          missingFacts: input.expectedFacts,
-          hallucinatedDetails: [],
-        },
-      };
+        return {
+          score: {
+            isPass: Boolean(parsed.isPass),
+            factualityScore: Number(parsed.factualityScore) || 1,
+            hasHallucination: Boolean(parsed.hasHallucination),
+            toneScore: Number(parsed.toneScore) || 3,
+            reasoning: parsed.reasoning || 'Evaluation completed.',
+            missingFacts: parsed.missingFacts || [],
+            hallucinatedDetails: parsed.hallucinatedDetails || [],
+          },
+          judgeTokens,
+        };
+      } catch (error) {
+        lastError = error;
+        console.warn(`Judge evaluation attempt ${attempt + 1} failed:`, error);
+      }
     }
+
+    console.error('Judge evaluation failed after retries:', lastError);
+    return {
+      score: {
+        isPass: false,
+        factualityScore: 1,
+        hasHallucination: false,
+        toneScore: 1,
+        reasoning: `Judge evaluation error: ${(lastError as Error)?.message || String(lastError)}`,
+        missingFacts: input.expectedFacts,
+        hallucinatedDetails: [],
+      },
+    };
   }
 }

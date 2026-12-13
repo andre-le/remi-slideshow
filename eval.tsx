@@ -4,6 +4,7 @@ import { QuestionEvalResult } from './evalJudgeAgent';
 import { VoiceEvalRunner, EvalRunSummary, EvalMode, CategoryMetric } from './voiceEvalRunner';
 import { EvalExportService } from './evalExportService';
 import { LiveModelRegistry } from './liveModelConfig';
+import { EvalRunStore } from './evalStore';
 
 /**
  * GdmEval Web Component
@@ -26,6 +27,29 @@ export class GdmEval extends LitElement {
   @state() private selectedMode: EvalMode = 'all';
   @state() private viewFilter: string = 'all';
   @state() private copyNotice = false;
+
+  private unsubscribePanel: (() => void) | null = null;
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.unsubscribePanel = EvalRunStore.subscribePanelSwitch((openedPanel) => {
+      if (openedPanel !== 'eval') {
+        this.isOpen = false;
+      }
+    });
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.unsubscribePanel?.();
+  }
+
+  private toggleOpen() {
+    this.isOpen = !this.isOpen;
+    if (this.isOpen) {
+      EvalRunStore.notifyPanelOpened('eval');
+    }
+  }
 
   static styles = css`
     :host {
@@ -761,6 +785,15 @@ export class GdmEval extends LitElement {
 
       this.results = results;
       this.summary = VoiceEvalRunner.calculateSummary(results, this.selectedModel);
+      if (results.length > 0) {
+        EvalRunStore.saveRun({
+          modelId: this.selectedModel,
+          mode: this.selectedMode,
+          completedAt: new Date().toISOString(),
+          summary: this.summary,
+          results: this.results,
+        });
+      }
       this.status = 'Evaluation Complete';
     } catch (err: any) {
       console.error('Evaluation run error:', err);
@@ -802,7 +835,7 @@ export class GdmEval extends LitElement {
         : this.results.filter((r) => r.category.toLowerCase().includes(this.viewFilter.toLowerCase()));
 
     return html`
-      <button class="toggle-btn" @click=${() => (this.isOpen = !this.isOpen)} title="Toggle Voice AI Evaluation">
+      <button class="toggle-btn" @click=${this.toggleOpen} title="Toggle Voice AI Evaluation">
         ${this.isOpen ? '✕' : '📊'}
       </button>
 

@@ -42,6 +42,9 @@ export class ImageAnalyzerService {
             },
           ],
         },
+        config: {
+          abortSignal: AbortSignal.timeout(20000),
+        },
       });
       return analysisResponse.text || 'Error: AI analysis failed for this image.';
     } catch (err) {

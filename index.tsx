@@ -10,6 +10,7 @@ import {appStyles} from './app.styles';
 import {createBlob, decode, decodeAudioData} from './utils';
 import './visual-3d';
 import './eval';
+import './evalCompare';
 import { analyzeImage, fileToBase64, ImageInfo } from './imageAnalyzerAgent';
 import { generateSystemPrompt } from './liveAgent';
 import { LiveModelRegistry } from './liveModelConfig';

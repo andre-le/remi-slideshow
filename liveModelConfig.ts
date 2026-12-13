@@ -1,6 +1,6 @@
 /**
  * Configuration and registry for supported Gemini Live audio models.
- * Enables zero-friction switching between Gemini 3.1 Flash Live and previous preview models.
+ * Enables zero-friction switching between Gemini 2.5 Flash Native Audio and Gemini 3.1 Flash Live.
  */
 
 export interface LiveModelOption {
@@ -21,13 +21,6 @@ export class LiveModelRegistry {
       tag: 'Stable Live Audio',
       description: 'Stable native audio streaming benchmark model for memory slideshow dialog.',
       isDefault: true,
-    },
-    {
-      id: 'gemini-2.5-flash-native-audio-preview-12-2025',
-      name: 'Gemini 2.5 Flash Live (12-2025)',
-      generation: '2.5',
-      tag: '12-2025 Preview',
-      description: 'Updated 2.5 native audio conversational checkpoint with sub-second latency.',
     },
     {
       id: 'gemini-3.1-flash-live-preview',

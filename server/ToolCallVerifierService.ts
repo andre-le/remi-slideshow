@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type { FunctionDeclaration } from '@google/genai';
 import type { ToolEvalParams, ToolVerificationResult } from '../evalTypes.ts';
 
@@ -9,7 +9,7 @@ export class ToolCallVerifierService {
   private client: GoogleGenAI;
   private modelName: string;
 
-  constructor(client: GoogleGenAI, modelName = 'gemini-3.7-flash') {
+  constructor(client: GoogleGenAI, modelName = 'gemini-3.1-flash-lite') {
     this.client = client;
     this.modelName = modelName;
   }
@@ -81,7 +81,9 @@ Analyze the input text carefully and call the appropriate function with exact ar
         contents: inputText,
         config: {
           systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           tools: [{ functionDeclarations: [updateImageContextDecl, showImageDecl] }],
+          abortSignal: AbortSignal.timeout(20000),
         },
       });
 
